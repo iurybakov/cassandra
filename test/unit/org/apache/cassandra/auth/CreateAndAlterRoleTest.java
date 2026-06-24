@@ -21,26 +21,39 @@ package org.apache.cassandra.auth;
 import java.util.HashSet;
 import java.util.Set;
 
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import com.datastax.driver.core.QueryTrace;
 import com.datastax.driver.core.ResultSet;
+import com.datastax.driver.core.Session;
+import com.datastax.driver.core.SimpleStatement;
+import com.datastax.driver.core.Statement;
 import com.datastax.driver.core.exceptions.InvalidQueryException;
 import org.apache.cassandra.ServerTestUtils;
 import org.apache.cassandra.config.DatabaseDescriptor;
 import org.apache.cassandra.cql3.CQLTester;
+import org.apache.cassandra.cql3.PasswordObfuscator;
+import org.apache.cassandra.tracing.TraceStateImpl;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mindrot.jbcrypt.BCrypt.gensalt;
 import static org.mindrot.jbcrypt.BCrypt.hashpw;
 
 public class CreateAndAlterRoleTest extends CQLTester
 {
+    static int DEFAULT_WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS;
+
     @BeforeClass
     public static void setUpClass()
     {
+        DEFAULT_WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS = TraceStateImpl.WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS;
+        TraceStateImpl.WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS = 5;
+
         CassandraRoleManager.updatePasswordUpdateMinInterval(0);
         ServerTestUtils.daemonInitialization();
 
@@ -51,6 +64,12 @@ public class CreateAndAlterRoleTest extends CQLTester
         CQLTester.setUpClass();
         requireAuthentication();
         requireNetwork();
+    }
+
+    @AfterClass
+    public static void tearDownClass()
+    {
+        TraceStateImpl.WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS = DEFAULT_WAIT_FOR_PENDING_EVENTS_TIMEOUT_SECS;
     }
 
     @Test
@@ -140,6 +159,27 @@ public class CreateAndAlterRoleTest extends CQLTester
     }
 
     @Test
+    public void createAlterUserTracingObfuscatesPassword()
+    {
+        String user = "trace_mask_user_" + System.nanoTime();
+        String createPassword = "super_secret_create_password";
+        String alterPassword = "super_secret_alter_password";
+
+        useSuperUser();
+
+        Session session = sessionNet();
+        QueryTrace createTrace = executeWithTracing(session,
+                                                    String.format("CREATE USER %s WITH PASSWORD '%s' NOSUPERUSER",
+                                                                  user, createPassword));
+        assertPasswordObfuscated(createTrace, createPassword);
+
+        QueryTrace alterTrace = executeWithTracing(session,
+                                                   String.format("ALTER USER %s WITH PASSWORD '%s'",
+                                                                 user, alterPassword));
+        assertPasswordObfuscated(alterTrace, alterPassword);
+    }
+
+    @Test
     public void createAlterRoleIfExists()
     {
         useSuperUser();
@@ -160,6 +200,39 @@ public class CreateAndAlterRoleTest extends CQLTester
         assertTrue(roles.contains("does_not_exist_yet"));
         // not created - CASSANDRA-19749
         assertFalse(roles.contains("also_does_not_exist_yet"));
+    }
+
+    private QueryTrace executeWithTracing(Session session, String query)
+    {
+        Statement statement = new SimpleStatement(query).enableTracing();
+        QueryTrace trace = session.execute(statement).getExecutionInfo().getQueryTrace();
+        assertNotNull(trace);
+        return trace;
+    }
+
+    private void assertPasswordObfuscated(QueryTrace trace, String password)
+    {
+        String tracedQuery = trace.getParameters().get("query");
+        assertObfuscated(tracedQuery, password);
+
+        boolean foundParsingEvent = false;
+        for (QueryTrace.Event event : trace.getEvents())
+        {
+            String description = event.getDescription();
+            if (description.startsWith("Parsing "))
+            {
+                foundParsingEvent = true;
+                assertObfuscated(description, password);
+            }
+        }
+        assertTrue("Expected tracing events to contain a Parsing event", foundParsingEvent);
+    }
+
+    private void assertObfuscated(String trace, String password)
+    {
+        assertNotNull(trace);
+        assertFalse(trace, trace.contains(password));
+        assertTrue(trace, trace.contains("PASSWORD " + PasswordObfuscator.OBFUSCATION_TOKEN));
     }
 
     private Set<String> getAllRoles()
