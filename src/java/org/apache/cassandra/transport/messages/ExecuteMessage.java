@@ -26,6 +26,7 @@ import com.google.common.collect.ImmutableMap;
 import io.netty.buffer.ByteBuf;
 import org.apache.cassandra.cql3.CQLStatement;
 import org.apache.cassandra.cql3.ColumnSpecification;
+import org.apache.cassandra.cql3.PasswordObfuscator;
 import org.apache.cassandra.cql3.QueryEvents;
 import org.apache.cassandra.cql3.QueryHandler;
 import org.apache.cassandra.cql3.QueryOptions;
@@ -220,7 +221,7 @@ public class ExecuteMessage extends Message.Request
         if (options.getSerialConsistency() != null)
             builder.put("serial_consistency_level", options.getSerialConsistency().name());
 
-        builder.put("query", prepared.rawCQLStatement);
+        builder.put("query", PasswordObfuscator.obfuscate(prepared.rawCQLStatement));
 
         for (int i = 0; i < prepared.statement.getBindVariables().size(); i++)
         {

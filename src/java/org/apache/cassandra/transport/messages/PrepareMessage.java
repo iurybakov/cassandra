@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.netty.buffer.ByteBuf;
+import org.apache.cassandra.cql3.PasswordObfuscator;
 import org.apache.cassandra.cql3.QueryEvents;
 import org.apache.cassandra.cql3.QueryHandler;
 import org.apache.cassandra.service.ClientState;
@@ -120,7 +121,9 @@ public class PrepareMessage extends Message.Request
         try
         {
             if (traceRequest)
-                Tracing.instance.begin("Preparing CQL3 query", state.getClientAddress(), ImmutableMap.of("query", query));
+                Tracing.instance.begin("Preparing CQL3 query",
+                                       state.getClientAddress(),
+                                       ImmutableMap.of("query", PasswordObfuscator.obfuscate(query)));
 
             ClientState clientState = state.getClientState().cloneWithKeyspaceIfSet(keyspace);
             QueryHandler queryHandler = ClientState.getCQLQueryHandler();

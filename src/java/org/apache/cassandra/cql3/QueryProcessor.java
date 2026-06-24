@@ -893,7 +893,7 @@ public class QueryProcessor implements QueryHandler
     public static CQLStatement getStatement(String queryStr, ClientState clientState)
     throws RequestValidationException
     {
-        Tracing.trace("Parsing {}", queryStr);
+        Tracing.trace("Parsing {}", PasswordObfuscator.obfuscate(queryStr));
         CQLStatement.Raw statement = parseStatement(queryStr);
 
         // Set keyspace for statement that require login

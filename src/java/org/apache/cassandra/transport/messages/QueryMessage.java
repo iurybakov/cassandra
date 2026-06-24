@@ -21,6 +21,7 @@ import com.google.common.collect.ImmutableMap;
 
 import io.netty.buffer.ByteBuf;
 import org.apache.cassandra.cql3.CQLStatement;
+import org.apache.cassandra.cql3.PasswordObfuscator;
 import org.apache.cassandra.cql3.QueryEvents;
 import org.apache.cassandra.cql3.QueryHandler;
 import org.apache.cassandra.cql3.QueryOptions;
@@ -135,7 +136,7 @@ public class QueryMessage extends Message.Request
     private void traceQuery(QueryState state)
     {
         ImmutableMap.Builder<String, String> builder = ImmutableMap.builder();
-        builder.put("query", query);
+        builder.put("query", PasswordObfuscator.obfuscate(query));
         if (options.getPageSize() > 0)
             builder.put("page_size", Integer.toString(options.getPageSize()));
         if (options.getConsistency() != null)
